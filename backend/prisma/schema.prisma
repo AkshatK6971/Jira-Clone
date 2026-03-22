@@ -1,0 +1,212 @@
+generator client {
+  provider = "prisma-client"
+  output = "generated"
+  moduleFormat = "cjs"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+enum GlobalRole {
+  GLOBAL_ADMIN
+  GLOBAL_USER
+}
+
+enum ProjectRole {
+  PROJECT_ADMIN
+  PROJECT_MEMBER
+  PROJECT_VIEWER
+}
+
+enum IssueType {
+  STORY
+  TASK
+  BUG
+}
+
+enum Priority {
+  LOW
+  MEDIUM
+  HIGH
+  CRITICAL
+}
+
+enum NotificationType {
+  ISSUE_ASSIGNED
+  ISSUE_STATUS_CHANGED
+  COMMENT_ADDED
+  COMMENT_MENTION
+  PROJECT_INVITE
+}
+
+enum AuditEventType {
+  STATUS_CHANGED
+  ASSIGNEE_CHANGED
+  COMMENT_CREATED
+  COMMENT_UPDATED
+  COMMENT_DELETED
+}
+
+model User {
+  id         String     @id @default(uuid())
+  email      String     @unique
+  name       String
+  globalRole GlobalRole @default(GLOBAL_USER)
+  hash       String
+  avatarUrl  String?
+  refreshToken String?
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  projects       ProjectUser[]
+  createdIssues  Issue[]        @relation("IssueCreatedBy")
+  assignedIssues Issue[]        @relation("IssueAssignedTo")
+  comments       Comment[]
+  notifications  Notification[]
+  auditLogs      AuditLog[]     @relation("ChangedBy")
+}
+
+model Project {
+  id          String  @id @default(uuid())
+  name        String
+  description String?
+  archived    Boolean @default(false)
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  users  ProjectUser[]
+  boards Board[]
+
+  @@unique([name])
+}
+
+model ProjectUser {
+  id String @id @default(uuid())
+
+  user   User   @relation(fields: [userId], references: [id])
+  userId String
+
+  project   Project @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  projectId String
+
+  role ProjectRole
+
+  @@unique([userId, projectId])
+}
+
+model Board {
+  id   String @id @default(uuid())
+  name String
+
+  project   Project @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  projectId String
+
+  columns Column[]
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  Issues Issue[]
+  @@unique([projectId, name])
+}
+
+model Column {
+  id       String @id @default(uuid())
+  name     String
+  wipLimit Int    @default(10)
+  position Int
+
+  board   Board  @relation(fields: [boardId], references: [id], onDelete: Cascade)
+  boardId String
+
+  issues Issue[]
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@unique([boardId, name])
+}
+
+model Issue {
+  id          String  @id @default(uuid())
+  title       String
+  description String
+
+  type     IssueType
+  priority Priority
+
+  board    Board  @relation(fields: [boardId], references: [id], onDelete: Cascade)
+  boardId  String
+
+  column   Column? @relation(fields: [columnId], references: [id], onDelete: Cascade)
+  columnId String?
+
+  parent   Issue?  @relation("IssueHierarchy", fields: [parentId], references: [id], onDelete: Cascade)
+  parentId String?
+  children Issue[] @relation("IssueHierarchy")
+
+  createdBy   User   @relation("IssueCreatedBy", fields: [createdById], references: [id])
+  createdById String
+
+  assignedTo   User?   @relation("IssueAssignedTo", fields: [assignedToId], references: [id])
+  assignedToId String?
+
+  dueDate DateTime?
+
+  createdAt  DateTime  @default(now())
+  updatedAt  DateTime  @updatedAt
+  resolvedAt DateTime?
+  closedAt   DateTime?
+
+  comments      Comment[]
+  auditLogs     AuditLog[]
+  notifications Notification[]
+}
+
+model Comment {
+  id      String @id @default(uuid())
+  content String
+
+  issue   Issue  @relation(fields: [issueId], references: [id], onDelete: Cascade)
+  issueId String
+
+  createdBy   User   @relation(fields: [createdById], references: [id])
+  createdById String
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+}
+
+model AuditLog {
+  id        String         @id @default(uuid())
+  eventType AuditEventType
+
+  issue   Issue  @relation(fields: [issueId], references: [id], onDelete: Cascade)
+  issueId String
+
+  oldValue String?
+  newValue String?
+
+  changedBy   User   @relation("ChangedBy", fields: [changedById], references: [id])
+  changedById String
+
+  createdAt DateTime @default(now())
+}
+
+model Notification {
+  id   String           @id @default(uuid())
+  type NotificationType
+
+  user   User   @relation(fields: [userId], references: [id], onDelete: Cascade)
+  userId String
+
+  issue   Issue?  @relation(fields: [issueId], references: [id], onDelete: Cascade)
+  issueId String?
+
+  createdAt DateTime  @default(now())
+  isRead    Boolean   @default(false)
+  readAt    DateTime?
+}
